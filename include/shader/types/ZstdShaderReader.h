@@ -1,6 +1,5 @@
 #pragma once
 
-#include "LotusLib.h"
 #include "shader/ShaderReader.h"
 #include "shader/ShaderTypes.h"
 #include "ExporterExceptions.h"
@@ -20,13 +19,14 @@ namespace WarframeExporter::Shader
 			std::vector<int> extTypes = {
                 (int)ShaderType::SHADER_24,
                 (int)ShaderType::SHADER_25,
+                (int)ShaderType::SHADER_29,
             };
 			return extTypes;
 		}
 
-        void initilizeDecompressor(LotusLib::PackagesReader& pkgs);
-        ShaderHeaderExternal readHeader(BinaryReader::BinaryReaderBuffered* headerReader, int shaderTypeEnum) override;
-        ShaderEntry readShader(BinaryReader::BinaryReaderBuffered* bodyReader, const ShaderHeaderExternal& shaderHeader, int index) override;
-        std::vector<ShaderEntry> readAllShaders(BinaryReader::BinaryReaderBuffered* bodyReader, const ShaderHeaderExternal& shaderHeader) override;
+        void initilizeDecompressor(const LotusLib::PackageCollection& pkgs);
+        ShaderHeaderExternal readHeader(BinaryReader::Buffered* headerReader, int shaderTypeEnum) override;
+        ShaderEntry readShader(BinaryReader::Buffered* bodyReader, const ShaderHeaderExternal& shaderHeader, int index) override;
+        std::vector<ShaderEntry> readAllShaders(BinaryReader::Buffered* bodyReader, const ShaderHeaderExternal& shaderHeader) override;
     };
 };

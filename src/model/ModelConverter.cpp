@@ -3,7 +3,7 @@
 using namespace WarframeExporter::Model;
 
 void
-ModelConverter::convertToInternal(ModelHeaderExternal& extHeader, ModelBodyExternal& extBody, const std::string& attributes, std::vector<std::vector<glm::u8vec4>> vertexColors, ModelHeaderInternal& outHeader, ModelBodyInternal& outBody, ScaleType scaleType, const LotusLib::LotusPath& internalPath)
+ModelConverter::convertToInternal(ModelHeaderExternal& extHeader, ModelBodyExternal& extBody, const std::string& attributes, std::vector<std::vector<glm::u8vec4>> vertexColors, ModelHeaderInternal& outHeader, ModelBodyInternal& outBody, ScaleType scaleType, const std::string& internalPath)
 
 {
     if (extHeader.boneTree.size() > 1)
@@ -87,7 +87,7 @@ ModelConverter::convertInternalHeaderRigged(ModelHeaderExternal& extHeader, Mode
 }
 
 void
-ModelConverter::convertInternalHeaderStaticOrRigged(ModelHeaderExternal& extHeader, const std::string& attributes, ModelHeaderInternal& outHeader, const LotusLib::LotusPath& internalPath)
+ModelConverter::convertInternalHeaderStaticOrRigged(ModelHeaderExternal& extHeader, const std::string& attributes, ModelHeaderInternal& outHeader, const std::string& internalPath)
 {
     outHeader.vertexCount = extHeader.vertexCount;
     outHeader.boneCount = extHeader.boneCount;
@@ -108,7 +108,7 @@ ModelConverter::convertInternalHeaderStaticOrRigged(ModelHeaderExternal& extHead
 
         std::string matName = x < materialNames.size() ? materialNames[x] : "None";
         if (matName[0] != '/' && matName != "None")
-            newMeshInfo.matName = (internalPath.parent_path() / matName).string();
+            newMeshInfo.matName = (std::filesystem::path(internalPath).parent_path() / matName).string();
         else
             newMeshInfo.matName = matName;
 
@@ -233,28 +233,19 @@ ModelConverter::getModelScale(const std::vector<MeshInfoExternal>& meshInfos, gl
     outScale.z = 0.0;
     outScale.w = 0.0;
 
-    for (int i = 0; i < 4; i++)
+    if (scaleType == ScaleType::XYZ)
     {
-        for (MeshInfoExternal curMeshInfo : meshInfos)
-        {
-            if (scaleType == ScaleType::XYZ)
-            {
-                float largerOf2 = std::max(std::abs(ensmall1[i]), std::abs(ensmall2[i]));
-                outScale[i] = std::max(outScale[i], largerOf2);
-            }
-            else if (scaleType == ScaleType::XZ)
-            {
-                // Skip Y axis
-                if (i == 1)
-                {
-                    outScale[i] = 1.0;
-                    continue;
-                }
-
-                float largerOf2 = std::max(std::abs(curMeshInfo.vector1[i]), std::abs(curMeshInfo.vector2[i]));
-                outScale[i] = largerOf2 * 2;
-            }
-        }
+        outScale.x = std::max(outScale.x, std::max(std::abs(ensmall1.x), std::abs(ensmall2.x)));
+        outScale.y = std::max(outScale.y, std::max(std::abs(ensmall1.y), std::abs(ensmall2.y)));
+        outScale.z = std::max(outScale.z, std::max(std::abs(ensmall1.z), std::abs(ensmall2.z)));
+        outScale.w = std::max(outScale.w, std::max(std::abs(ensmall1.w), std::abs(ensmall2.w)));
+    }
+    else if (scaleType == ScaleType::XZ)
+    {
+        outScale.x = std::max(outScale.z, std::max(std::abs(ensmall1.z), std::abs(ensmall2.z)));
+        outScale.y = 1;
+        outScale.z = std::max(outScale.w, std::max(std::abs(ensmall1.w), std::abs(ensmall2.w)));
+        outScale.w = 1;
     }
 	
 	// Because the scale might be 0...

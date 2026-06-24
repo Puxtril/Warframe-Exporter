@@ -10,54 +10,50 @@ LevelExtractor::getInstance()
 }
 
 LevelExternal
-LevelExtractor::getLevelExternal(LotusLib::FileEntry& fileEntry)
+LevelExtractor::getLevelExternal(uint32_t fileType, BinaryReader::Buffered& headerData, BinaryReader::Buffered& bodyData)
 {
-	LevelReader* levelReader = g_enumMapLevel[fileEntry.commonHeader.type];
+	LevelReader* levelReader = g_enumMapLevel[fileType];
 	
 	LevelExternal external;
 	external.landscapeIndex = -1;
-	levelReader->readHeader(fileEntry.headerData, external.header);
-	levelReader->readBody(fileEntry.bData, external.header, external.body);
+	levelReader->readHeader(headerData, external.header);
+	levelReader->readBody(bodyData, external.header, external.body);
 
-	findLandscape(external);
 	return external;
 }
 
 LevelInternal
-LevelExtractor::convertToInternal(LotusLib::FileEntry& fileEntry, LevelExternal& levelExternal)
+LevelExtractor::convertToInternal(const std::string& internalPath, LevelExternal& levelExternal)
 {
 	LevelInternal bodyInt;
-	LevelConverter::convertToInternal(levelExternal.header, levelExternal.body, fileEntry.internalPath, bodyInt);
-	LevelConverter::convertLandscapeToInternal(levelExternal, bodyInt);
+	LevelConverter::convertToInternal(levelExternal.header, levelExternal.body, internalPath, bodyInt);
 	return bodyInt;
 }
 
 void
-LevelExtractor::findExtraAttributes(LotusLib::PackagesReader& pkgs, LevelExternal& levelExternal)
+LevelExtractor::findExtraAttributes(const std::string& pkgsbinAttributes, LevelExternal& levelExternal)
 {
-	LotusLib::PackageReader pkg = pkgs.getPackage("Misc").value();
-
 	for (size_t i = 0; i < levelExternal.header.levelObjs.size(); i++)
 	{
 		std::vector<char>& curAttributes = levelExternal.body.attributes[i];
 
-		LotusLib::FileEntry entry = pkg.getFile(levelExternal.header.levelObjs[i].objTypePath, LotusLib::READ_EXTRA_ATTRIBUTES);
-		if (entry.extra.attributes.size() > curAttributes.size())
+		if (pkgsbinAttributes.size() > curAttributes.size())
 		{
 			size_t oldSize = curAttributes.size();
-			curAttributes.resize(oldSize + entry.extra.attributes.length());
-			memcpy(&curAttributes[oldSize-1], entry.extra.attributes.c_str(), entry.extra.attributes.length());
+			curAttributes.resize(oldSize + pkgsbinAttributes.length());
+			memcpy(&curAttributes[oldSize-1], pkgsbinAttributes.c_str(), pkgsbinAttributes.length());
 		}
 	}
 }
 
 void
-LevelExtractor::extract(LotusLib::FileEntry& fileEntry, LotusLib::PackagesReader& pkgs, const std::filesystem::path& outputPath, ExtractOptions options)
+LevelExtractor::extract(LotusLib::FileEntry& fileEntry, const LotusLib::PackageCollection& pkgs, const LotusLib::PackagesBin& pkgsBin, const std::filesystem::path& outputPath, const ExtractOptions options)
 {
-	LevelExternal levelExt = getLevelExternal(fileEntry);
-	pkgs.initilizePackagesBin();
-	findExtraAttributes(pkgs, levelExt);
-	LevelInternal levelInt = convertToInternal(fileEntry, levelExt);
+	const std::string& internalPath = LotusLib::getFullPath(fileEntry.headerNode);
+
+	LevelExternal levelExt = getLevelExternal(fileEntry.commonHeader.type, fileEntry.header, fileEntry.body);
+	findExtraAttributes(pkgsBin.getParameters(internalPath), levelExt);
+	LevelInternal levelInt = convertToInternal(internalPath, levelExt);
 
 	m_logger.info("Level object count: " + std::to_string(levelInt.objs.size()));
 
@@ -77,14 +73,11 @@ LevelExtractor::extract(LotusLib::FileEntry& fileEntry, LotusLib::PackagesReader
 }
 
 Document
-LevelExtractor::createGltfCombined(LotusLib::PackagesReader& pkgs, LevelInternal& bodyInt, ExtractOptions options)
+LevelExtractor::createGltfCombined(const LotusLib::PackageCollection& pkgs, LevelInternal& bodyInt, ExtractOptions options)
 {
 	Document outGltf;
 
-	LotusLib::PackageReader miscPkg = pkgs.getPackage("Misc").value();
-
-	if (!bodyInt.landscape.landscapePath.empty())
-		addLandscapeToGltf(outGltf, bodyInt, pkgs);
+	LotusLib::Package miscPkg = pkgs.getPackage("Misc");
 
 	for (size_t x = 0; x < bodyInt.objs.size(); x++)
 	{
@@ -92,9 +85,9 @@ LevelExtractor::createGltfCombined(LotusLib::PackagesReader& pkgs, LevelInternal
 		if (outGltf.buffers.size() > 0 && outGltf.buffers.back().data.size() > 3221225472)
 			outGltf.buffers.resize(outGltf.buffers.size() + 1);
 
-		LevelObjectInternal& curLevelObj = bodyInt.objs[x];
+		const LevelObjectInternal& curLevelObj = bodyInt.objs[x];
 
-		if (curLevelObj.meshPath == "")
+		if (curLevelObj.meshPath == "" && curLevelObj.objTypePath != "/EE/Types/Effects/Landscape")
 			continue;
 
 		bool isHlod = curLevelObj.objTypePath.length() >= 19 && curLevelObj.objTypePath.compare(curLevelObj.objTypePath.length() - 19, 19, "HLODAggregateEntity") == 0;
@@ -105,39 +98,10 @@ LevelExtractor::createGltfCombined(LotusLib::PackagesReader& pkgs, LevelInternal
 
 		try
 		{
-			LotusLib::FileEntry curLevelObjFile = miscPkg.getFile(curLevelObj.meshPath);
-
-			if (curLevelObjFile.headerData.getLength() == 0)
-			{
-				m_logger.warn(spdlog::fmt_lib::format("Object doesn't exist: {}", curLevelObj.meshPath));
-				continue;
-			}
-
-			Model::ModelReader* modelReader = Model::ModelExtractor::getInstance()->getModelReader(curLevelObjFile, pkgs.getGame());
-			if (modelReader == nullptr)
-			{
-				m_logger.warn(spdlog::fmt_lib::format("Skipping unsupported type {}: {}", curLevelObjFile.commonHeader.type, curLevelObj.meshPath));
-				continue;
-			}
-
-			WarframeExporter::Model::ModelHeaderExternal headerExt;
-			WarframeExporter::Model::ModelBodyExternal bodyExt;
-			WarframeExporter::Model::ModelExtractor::getInstance()->extractExternal(modelReader, curLevelObjFile, pkgs.getGame(), headerExt, bodyExt);
-
-			if (headerExt.meshInfos.size() == 0)
-				continue;
-
-			// Gltf exporter doesn't like multiple rigged models
-			headerExt.boneTree.clear();
-
-			WarframeExporter::Model::ModelHeaderInternal headerInt;
-			WarframeExporter::Model::ModelBodyInternal bodyInt;
-			auto vertexColors = WarframeExporter::Model::ModelExtractor::getInstance()->getVertexColors(curLevelObj.meshPath, miscPkg, options.extractVertexColors);
-			WarframeExporter::Model::ModelConverter::convertToInternal(headerExt, bodyExt, curLevelObjFile.commonHeader.attributes, vertexColors, headerInt, bodyInt, modelReader->ensmalleningScale(), curLevelObj.meshPath);
-
-			LevelConverter::replaceOverrideMaterials(curLevelObj.materials, headerInt);
-
-			LevelExporterGltf::addModel(outGltf, headerInt, bodyInt, bodyExt, curLevelObj);
+			if (curLevelObj.objTypePath == "/EE/Types/Effects/Landscape" && options.includeLandscapeInLevel)
+				addLandscapeToGltf(curLevelObj, bodyInt, pkgs, outGltf);
+			else
+				addModelToGltf(curLevelObj, options.extractVertexColors, pkgs, outGltf);
 		}
 		catch (std::exception& ex)
 		{
@@ -151,46 +115,71 @@ LevelExtractor::createGltfCombined(LotusLib::PackagesReader& pkgs, LevelInternal
 }
 
 void
-LevelExtractor::findLandscape(LevelExternal& levelExternal)
+LevelExtractor::addModelToGltf(const LevelObjectInternal& levelObj, bool extractVertexColors, const LotusLib::PackageCollection& pkgs, Document& gltfDoc)
 {
-	for (size_t i = 0; i < levelExternal.header.levelObjs.size(); i++)
-	{
-		if (levelExternal.header.levelObjs[i].objTypePath == "/EE/Types/Effects/Landscape")
-		{
-			levelExternal.landscapeIndex = i;
-			break;
-		}
-	}
-}
+	LotusLib::Package miscPkg = pkgs.getPackage("Misc");
+	LotusLib::FileEntry curLevelEntry = miscPkg.getFileEntry(levelObj.meshPath);
 
-void
-LevelExtractor::addLandscapeToGltf(Document& gltfDoc, const LevelInternal& bodyInt, LotusLib::PackagesReader& pkgs)
-{
-	auto landscapeExtractor = Landscape::LandscapeExtractor::getInstance();
-
-	LotusLib::PackageReader pkg = pkgs.getPackage("Misc").value();
-	LotusLib::FileEntry landscapeEntry;
-	try
+	if (curLevelEntry.header.getLength() == 0)
 	{
-		landscapeEntry = pkg.getFile(bodyInt.landscape.landscapePath);
-	}
-	catch (std::exception& ex)
-	{
-		WarframeExporter::Logger::getInstance().error("Unable to find landscape " + bodyInt.landscape.landscapePath);
+		m_logger.warn(spdlog::fmt_lib::format("Object doesn't exist: {}", levelObj.meshPath));
 		return;
 	}
 
-	auto extHeader = landscapeExtractor->readHeader(&landscapeEntry.headerData, landscapeEntry.commonHeader);
-    auto chunks = landscapeExtractor->readLandscapeChunks(&landscapeEntry.bData, extHeader, landscapeEntry.commonHeader);
+	Model::ModelReader* modelReader = Model::ModelExtractor::getInstance()->getModelReader(levelObj.meshPath, curLevelEntry.commonHeader.type, pkgs.getGame());
+	if (modelReader == nullptr)
+	{
+		m_logger.warn(spdlog::fmt_lib::format("Skipping unsupported type {}: {}", curLevelEntry.commonHeader.type, levelObj.meshPath));
+		return;
+	}
+
+	WarframeExporter::Model::ModelHeaderExternal headerExt;
+	WarframeExporter::Model::ModelBodyExternal bodyExt;
+	WarframeExporter::Model::ModelExtractor::getInstance()->extractExternal(modelReader, curLevelEntry.commonHeader, &curLevelEntry.header, &curLevelEntry.body, &curLevelEntry.footer, pkgs.getGame(), headerExt, bodyExt);
+
+	if (headerExt.meshInfos.size() == 0)
+		return;
+
+	// Gltf exporter doesn't like multiple rigged models
+	headerExt.boneTree.clear();
+
+	WarframeExporter::Model::ModelHeaderInternal headerInt;
+	WarframeExporter::Model::ModelBodyInternal bodyInt;
+	auto vertexColors = WarframeExporter::Model::ModelExtractor::getInstance()->getVertexColors(levelObj.meshPath, miscPkg, extractVertexColors);
+	WarframeExporter::Model::ModelConverter::convertToInternal(headerExt, bodyExt, curLevelEntry.commonHeader.attributes, vertexColors, headerInt, bodyInt, modelReader->ensmalleningScale(), levelObj.meshPath);
+
+	LevelConverter::replaceOverrideMaterials(levelObj.materials, headerInt);
+
+	LevelExporterGltf::addModel(gltfDoc, headerInt, bodyInt, bodyExt, levelObj);
+}
+
+void
+LevelExtractor::addLandscapeToGltf(const LevelObjectInternal& levelObj, const LevelInternal& bodyInt, const LotusLib::PackageCollection& pkgs, Document& gltfDoc)
+{
+	auto landscapeExtractor = Landscape::LandscapeExtractor::getInstance();
+
+	const std::string landscapePath = levelObj.attributes.at("DataRes").get<std::string>();
+
+	if (!pkgs.getPackage("Misc").fileExists(landscapePath))
+	{
+		WarframeExporter::Logger::getInstance().error("Unable to find landscape " + landscapePath);
+		return;
+	}
+
+	LotusLib::Package pkg = pkgs.getPackage("Misc");
+	LotusLib::FileEntry landscapeEntry = pkg.getFileEntry(landscapePath);
+
+	auto extHeader = landscapeExtractor->readHeader(&landscapeEntry.header, landscapeEntry.commonHeader);
+    auto chunks = landscapeExtractor->readLandscapeChunks(&landscapeEntry.body, extHeader, landscapeEntry.commonHeader);
     auto intLandscape = landscapeExtractor->formatLandscape(extHeader, chunks);
 
 	size_t modelCountPre = gltfDoc.meshes.size();
-	Landscape::LandscapeExporterGltf::addLandscapeChunks(gltfDoc, intLandscape);
+	Landscape::LandscapeExporterGltf::addLandscapeChunks(gltfDoc, intLandscape, {levelObj.pos.x, 0, levelObj.pos.z}, levelObj.attributes.at("Material").get<std::string>());
 	
 	// Add level-specific attributes to each landscape chunk
 	for (size_t modelIndex = modelCountPre; modelIndex < gltfDoc.meshes.size(); modelIndex++)
 	{
-		for (auto& attribute : bodyInt.landscape.attributes)
+		for (auto& attribute : levelObj.attributes)
 		{
 			gltfDoc.meshes[modelIndex].extensionsAndExtras["extras"][attribute.first] = attribute.second;
 		}

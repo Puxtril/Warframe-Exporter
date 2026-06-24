@@ -8,8 +8,7 @@
 #include "Meta.h"
 #include "shader/ShaderExportType.h"
 #include "texture/TextureExportTypes.h"
-#include "ExtractOptions.h"
-#include "LotusUtils.h"
+#include "Enums.h"
 
 #include <QtWidgets/qdialog.h>
 #include <QtWidgets/qmainwindow.h>
@@ -38,6 +37,7 @@ public:
 private:
     void addComboBoxOptions();
     void loadVersion();
+    void loadCachePresets();
     bool createExportFolder();
     void cachePathUpdated(const QString& newPath);
 
@@ -51,7 +51,9 @@ signals:
     );
 
 public slots:
+    void cachePathComboChanged(int index);
     void parsePickerOptions();
     void browseCacheWindows();
     void browseExportPath();
+    
 };

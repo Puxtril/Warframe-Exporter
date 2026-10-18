@@ -202,6 +202,11 @@ ModelConverter::mirrorX(ModelHeaderInternal& intHeader, ModelBodyInternal& intBo
             curPos.z *= -1.0f;
         }
     }
+
+    // For both, reverse the winding of faces.
+    // This (somehow) inverts normals, even auto-generated normals.
+    for (int i = 0; i < intBody.indices.size(); i += 3)
+        std::swap(intBody.indices[i], intBody.indices[i+2]);
 }
 
 std::vector<std::string>

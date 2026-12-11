@@ -73,7 +73,8 @@ LevelConverter::getPrettyMaterialParams(nlohmann::json inputJson)
 	auto materialParamsRaw = inputJson.get<std::vector<std::unordered_map<std::string, nlohmann::json>>>();
 	for (size_t i = 0; i < materialParamsRaw.size(); i++)
 	{
-		std::string name = materialParamsRaw[i]["name"].get<std::string>();
+		const nlohmann::json& nameRaw = materialParamsRaw[i]["name"];
+		std::string name = nameRaw.is_string() ? nameRaw.get<std::string>() : nameRaw.dump();
 		std::string valueType = materialParamsRaw[i]["type"].get<std::string>();
 		nlohmann::json valueRaw = materialParamsRaw[i]["value"];
 

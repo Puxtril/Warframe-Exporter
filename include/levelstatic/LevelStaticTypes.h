@@ -9,5 +9,6 @@ namespace WarframeExporter::LevelStatic
 		LEVELSTATIC_30 = 30,
 		LEVELSTATIC_34 = 34,
 		LEVELSTATIC_36 = 36,
+		LEVELSTATIC_37 = 37,
 	};
 };

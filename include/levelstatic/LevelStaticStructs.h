@@ -23,6 +23,7 @@ namespace WarframeExporter::LevelStatic
         uint32_t unk3Count;
         uint32_t unk4Count;
         uint32_t unk5Count;
+        uint32_t unk6Count;
         std::vector<std::string> modelPaths;
         std::vector<std::string> naturalPaths;
         std::vector<std::string> attributes;

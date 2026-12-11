@@ -55,8 +55,6 @@ LevelExtractor::extract(LotusLib::FileEntry& fileEntry, const LotusLib::PackageC
 	findExtraAttributes(pkgsBin.getParameters(internalPath), levelExt);
 	LevelInternal levelInt = convertToInternal(internalPath, levelExt);
 
-	m_logger.info("Level object count: " + std::to_string(levelInt.objs.size()));
-
 	Document gltfOut = createGltfCombined(pkgs, levelInt, options);
 
 	if (gltfOut.buffers.size() > 1)

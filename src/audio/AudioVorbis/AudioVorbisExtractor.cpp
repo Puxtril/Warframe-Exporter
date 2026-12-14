@@ -17,8 +17,8 @@ AudioVorbisExtractor::extract(LotusLib::FileEntry& fileEntry, const LotusLib::Pa
 	AudioHeader audioHeader;
 	reader->readHeader(&fileEntry.header, fileEntry.commonHeader, audioHeader);
 
-	if (findVorbisSetupHeader(audioHeader.channelCount, audioHeader.samplesPerSec) == nullptr)
-		throw unknown_format_error("No Vorbis setup header for " + std::to_string(audioHeader.channelCount) + " channels at " + std::to_string(audioHeader.samplesPerSec) + " Hz");
+	// Catch in a dry run
+	findVorbisSetupHeader(audioHeader.channelCount, audioHeader.samplesPerSec);
 
 	AudioBody audioBody;
 	reader->readBody(audioHeader, &fileEntry.footer, &fileEntry.body, audioBody);
@@ -39,9 +39,6 @@ AudioVorbisExtractor::extract(LotusLib::FileEntry& fileEntry, const LotusLib::Pa
 
 	AudioHeader audioHeader;
 	reader->readHeader(&fileEntry.header, fileEntry.commonHeader, audioHeader);
-
-	if (findVorbisSetupHeader(audioHeader.channelCount, audioHeader.samplesPerSec) == nullptr)
-		throw unknown_format_error("No Vorbis setup header for " + std::to_string(audioHeader.channelCount) + " channels at " + std::to_string(audioHeader.samplesPerSec) + " Hz");
 
 	AudioBody audioBody;
 	reader->readBody(audioHeader, &fileEntry.footer, &fileEntry.body, audioBody);

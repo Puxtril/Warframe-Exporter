@@ -668,6 +668,11 @@ namespace
 const std::vector<uint8_t>*
 WarframeExporter::Audio::findVorbisSetupHeader(int channels, int sampleRate)
 {
+	// For future reference, in case this breaks.
+	// These seem to be associated with the Common Header attribute `SampleQuality`.
+	// We have only seen SampleQuality=LOW so far.
+	//   Missing attribute = Vorbis quality 8 = sampleRate 44100
+	//   SampleQuality=LOW = Vorbis quality 4 = sampleRate 32000
 	if (channels == 1 && sampleRate == 44100)
 		return &g_setup1ch44100;
 	if (channels == 2 && sampleRate == 44100)
@@ -676,5 +681,6 @@ WarframeExporter::Audio::findVorbisSetupHeader(int channels, int sampleRate)
 		return &g_setup1ch32000;
 	if (channels == 2 && sampleRate == 32000)
 		return &g_setup2ch32000;
-	return nullptr;
+	
+	throw unknown_format_error("No Vorbis setup header for " + std::to_string(channels) + " channels at " + std::to_string(sampleRate) + " Hz");
 }

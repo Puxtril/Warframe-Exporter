@@ -32,6 +32,8 @@ namespace WarframeExporter::Audio {
 		int blockAllign;
 		int samplesPerBlock;
 		int size;
+		// Vorbis only
+		uint32_t packetTableSize;
 	};
 
 	struct AudioPacket

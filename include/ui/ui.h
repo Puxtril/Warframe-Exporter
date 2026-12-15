@@ -16,6 +16,7 @@
 #include <QtWidgets/qapplication.h>
 #include <QtWidgets/qstylefactory.h>
 #include <QtGui/QPalette>
+#include <QtGui/QSurfaceFormat>
 
 #include <cstdlib>
 

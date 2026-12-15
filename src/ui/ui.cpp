@@ -14,6 +14,14 @@ int main(int argc, char** argv)
         putenv(forceFfmpegEnv);
     #endif
 
+    QSurfaceFormat defaultFormat;
+    defaultFormat.setMajorVersion(4);
+    defaultFormat.setMinorVersion(5);
+    defaultFormat.setProfile(QSurfaceFormat::CompatibilityProfile);
+    defaultFormat.setRenderableType(QSurfaceFormat::OpenGL);
+    defaultFormat.setDepthBufferSize(24);
+    QSurfaceFormat::setDefaultFormat(defaultFormat);
+
     QApplication app(argc, argv);
     
     app.setStyle(QStyleFactory::create("Fusion"));

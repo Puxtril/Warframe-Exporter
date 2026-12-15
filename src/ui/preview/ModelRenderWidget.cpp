@@ -1,67 +1,11 @@
 #include "ui/preview/ModelRenderWidget.h"
 
 ModelRenderWidget::ModelRenderWidget(QWidget *parent)
-: QtOpenGLViewer(parent), m_lightDirection(0.55f, 0.55f, 0.55f)
+: QtOpenGLViewer(parent)
 {
     setIs3D(true);
-
-    QWidget* controlPanel = new QWidget(this);
-    QVBoxLayout* mainLayout = new QVBoxLayout(this);
-    QHBoxLayout* lightLayout = new QHBoxLayout();
-
-    m_lightDirectionLabel = new QLabel("Light Direction: (0.55, 0.55, 0.55)", this);
-
-    m_lightXSlider = new QSlider(Qt::Horizontal, this);
-    m_lightYSlider = new QSlider(Qt::Horizontal, this);
-    m_lightZSlider = new QSlider(Qt::Horizontal, this);
-
-    for (auto slider : {m_lightXSlider, m_lightYSlider, m_lightZSlider}) {
-        slider->setRange(-100, 100);
-        slider->setValue(100);
-        slider->setTickPosition(QSlider::TicksBelow);
-        slider->setTickInterval(50);
-    }
-
-    lightLayout->addWidget(new QLabel("X:"));
-    lightLayout->addWidget(m_lightXSlider);
-    lightLayout->addWidget(new QLabel("Y:"));
-    lightLayout->addWidget(m_lightYSlider);
-    lightLayout->addWidget(new QLabel("Z:"));
-    lightLayout->addWidget(m_lightZSlider);
-
-    mainLayout->addWidget(m_lightDirectionLabel);
-    mainLayout->addLayout(lightLayout);
-    mainLayout->addStretch();
-
-    controlPanel->setLayout(mainLayout);
-
-    connect(m_lightXSlider, &QSlider::valueChanged, this, &ModelRenderWidget::onLightDirectionChanged);
-    connect(m_lightYSlider, &QSlider::valueChanged, this, &ModelRenderWidget::onLightDirectionChanged);
-    connect(m_lightZSlider, &QSlider::valueChanged, this, &ModelRenderWidget::onLightDirectionChanged);
 }
 
-void
-ModelRenderWidget::onLightDirectionChanged()
-{
-    m_lightDirection.x = m_lightXSlider->value() / 100.0f;
-    m_lightDirection.y = m_lightYSlider->value() / 100.0f;
-    m_lightDirection.z = m_lightZSlider->value() / 100.0f;
-
-    float length = sqrt(m_lightDirection.x * m_lightDirection.x +
-    m_lightDirection.y * m_lightDirection.y +
-    m_lightDirection.z * m_lightDirection.z);
-    if (length > 0.001f) {
-        m_lightDirection /= length;
-    }
-
-    QString labelText = QString("Light Direction: (%1, %2, %3)")
-    .arg(m_lightDirection.x, 0, 'f', 2)
-    .arg(m_lightDirection.y, 0, 'f', 2)
-    .arg(m_lightDirection.z, 0, 'f', 2);
-    m_lightDirectionLabel->setText(labelText);
-
-    update();
-}
 void
 ModelRenderWidget::initializeGL()
 {
@@ -69,6 +13,7 @@ ModelRenderWidget::initializeGL()
     format.setMajorVersion(4);
     format.setMinorVersion(5);
     format.setProfile( QSurfaceFormat::CompatibilityProfile );
+    format.setRenderableType( QSurfaceFormat::OpenGL );
 
     m_openGLContext = new QOpenGLContext();
     m_openGLContext->setFormat( format );
@@ -92,6 +37,8 @@ ModelRenderWidget::initializeGL()
 void
 ModelRenderWidget::drawScene()
 {
+    glClearColor(0.1f, 0.1f, 0.1f, 1.0f);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     drawAxes();
 
     glEnable(GL_DEPTH_TEST);
@@ -100,11 +47,6 @@ ModelRenderWidget::drawScene()
     updateUniform();
 
     glUseProgram(m_shaderProgram);
-
-    glUniform3f(m_lightDirUniformLocation,
-                m_lightDirection.x,
-                m_lightDirection.y,
-                m_lightDirection.z);
 
     glBindVertexArray(m_glVertexArray);
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, m_glElementBufferObject);
@@ -185,17 +127,26 @@ ModelRenderWidget::loadShaders()
     in vec3 Normal;
     out vec4 FragColor;
 
-    uniform vec3 lightDir;
+    float lightAmount(vec3 N, vec3 dir, float wrap)
+    {
+        return clamp((dot(N, dir) + wrap) / ((wrap + 1.0) * (wrap + 1.0)), 0.0, 1.0);
+    }
 
     void main()
     {
-        vec3 norm = normalize(Normal);
+        vec3 N = normalize(Normal);
+        if (!gl_FrontFacing)
+            N = -N;
 
-        float diff = max(dot(norm, lightDir), 0.2);
+        float key  = lightAmount(N, vec3(-1.0,  0.0,  0.5), 0.20);
+        float side = lightAmount(N, vec3( 1.0,  0.0, 0.0), 0.28);
 
-        vec3 result = diff * inCol;
+        float ambient = 0.017;
+        float light = key * 0.72 + side * 0.17 + ambient;
 
-        FragColor = vec4(result, 1.0);
+        vec3 baseColor = inCol * 0.8;
+
+        FragColor = vec4(pow(light * baseColor, vec3(1.0 / 2.2)), 1.0);
     })""";
 
     const char* vertexShaderCode = R"""(#version 420 core
@@ -206,83 +157,51 @@ ModelRenderWidget::loadShaders()
     out vec3 inCol;
     out vec3 Normal;
 
-    layout(binding = 0) uniform MatrixBlock
+    layout(std140, binding = 0) uniform MatrixBlock
     {
         mat4 projection;
         mat4 modelview;
     };
 
-    uniform vec3 lightDir;
-
     vec3 fixNormal(uvec4 badNormal)
     {
-        vec3 N;
-        N.x = float(badNormal.x) / 255.0;
-        N.y = float(badNormal.y) / 255.0;
-        N.z = float(badNormal.z) / 255.0;
+        float Nx = float(badNormal.x) / 255.0;
+        float Ny = float(badNormal.y) / 255.0;
+        float Nz = float(badNormal.z) / 255.0;
 
-        float r0_x = N.z * 255.0;
-        float r0_y = N.y * 15.9375;
-        float r1_y = fract(r0_y);
-        float r2_y = r1_y * 4096.0 + r0_x;
-        float r1_z = floor(r0_y);
-        float r2_x = N.x * 4080.0 + r1_z;
+        float r3x = Nz * 255.0;
+        float r3y = Ny * 15.9375;
 
-        float r1_y_temp = 0.000489 * r2_x - 1.0;
-        float r1_z_temp = 0.000489 * r2_y - 1.0;
+        float r1w = fract(r3y);
+        float r4y = r1w * 4096.0 + r3x;
 
-        r1_y_temp = min(1.0, r1_y_temp);
-        float r2_x_temp = max(-1.0, r1_y_temp);
-        r1_z_temp = min(1.0, r1_z_temp);
-        float r2_y_temp = max(-1.0, r1_z_temp);
+        r1w = floor(r3y);
+        float r4x = Nx * 4080.0 + r1w;
 
-        float r1_z_abs = 1.0 - abs(r2_x_temp);
-        float r2_z = r1_z_abs - abs(r2_y_temp);
-        float r1_z_final = r2_z * (-1.0);
-        r1_z_final = max(0.0, r1_z_final);
+        vec2 r3xy = vec2(r4x, r4y) * 0.000488519785 - 1.0;
+        r3xy = clamp(r3xy, vec2(-1.0), vec2(1.0));
 
-        bool r0_x_bool = (r2_y_temp >= 0.0);
-        bool r0_y_bool = (r2_z >= 0.0);
+        float r4z = (1.0 - abs(r3xy.x)) - abs(r3xy.y);
 
-        float r3_x, r3_y;
+        float t = max(0.0, -r4z);
 
-        if (r0_x_bool) {
-            r3_x = r1_z_final;
-        } else {
-            r3_x = r1_z_final * (-1.0);
-        }
+        float corrX = (r3xy.x >= 0.0) ? -t : t;
+        float corrY = (r3xy.y >= 0.0) ? -t : t;
 
-        if (r0_y_bool) {
-            r3_y = r1_z_final;
-        } else {
-            r3_y = r1_z_final * (-1.0);
-        }
+        vec3 r4;
+        r4.x = r3xy.x + corrX;
+        r4.y = r3xy.y + corrY;
+        r4.z = r4z;
 
-        float r4_x = r3_x + r2_x_temp;
-        float r4_y = r3_y + r2_y_temp;
-        float r4_z = r2_z;
-
-        float r1_y_length = r4_x * r4_x + r4_y * r4_y + r4_z * r4_z;
-        r1_y_length = sqrt(r1_y_length);
-        float inv = 1.0 / r1_y_length;
-
-        float r0_x_final = r4_x * inv;
-        float r0_y_final = r4_y * inv;
-        float r0_z_final = r4_z * inv;
-
-        vec3 result;
-        result.x = r0_x_final;
-        result.y = r0_z_final;
-        result.z = r0_y_final;
-
-        return result;
+        vec3 n = r4 * inversesqrt(dot(r4, r4));
+        return n;
     }
 
     void main()
     {
         inCol = aCol;
         vec3 correctNormal = fixNormal(aNormal);
-        Normal = correctNormal;
+        Normal = mat3(modelview) * correctNormal;
         gl_Position = projection * modelview * vec4(aPos, 1.0);
     })""";
     unsigned int vertexShader = glCreateShader(GL_VERTEX_SHADER);
@@ -297,8 +216,6 @@ ModelRenderWidget::loadShaders()
     glAttachShader(m_shaderProgram, vertexShader);
     glAttachShader(m_shaderProgram, fragmentShader);
     glLinkProgram(m_shaderProgram);
-
-    m_lightDirUniformLocation = glGetUniformLocation(m_shaderProgram, "lightDir");
 
     glDeleteShader(vertexShader);
     glDeleteShader(fragmentShader);
@@ -316,7 +233,8 @@ ModelRenderWidget::loadModel()
 void
 ModelRenderWidget::loadUniforms()
 {
-    glUniformBlockBinding(m_shaderProgram, 0, 0);
+    GLuint blockIndex = glGetUniformBlockIndex(m_shaderProgram, "MatrixBlock");
+    glUniformBlockBinding(m_shaderProgram, blockIndex, 0);
 
     glGenBuffers(1, &m_uniformBufferObject);
 

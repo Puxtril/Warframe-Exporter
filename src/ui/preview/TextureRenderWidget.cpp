@@ -30,6 +30,7 @@ TextureRenderWidget::initializeGL()
     format.setMajorVersion(4);
     format.setMinorVersion(5);
     format.setProfile( QSurfaceFormat::CompatibilityProfile );
+    format.setRenderableType( QSurfaceFormat::OpenGL );
 
     m_openGLContext = new QOpenGLContext();
     m_openGLContext->setFormat( format );
@@ -54,6 +55,9 @@ TextureRenderWidget::initializeGL()
 void
 TextureRenderWidget::drawScene()
 {
+    glClearColor(0.1f, 0.1f, 0.1f, 1.0f);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+
     glUseProgram(m_shaderProgram);
     GLint isHdrLoc = glGetUniformLocation(m_shaderProgram, "isHDR");
     glUniform1i(isHdrLoc, m_isHDR);
@@ -61,17 +65,15 @@ TextureRenderWidget::drawScene()
     glBindTexture(GL_TEXTURE_2D, m_texture);
     glBindVertexArray(m_glVertexArray);
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, m_glElementBufferObject);
-    glClearColor(0.0, 0.0, 0.0, 0.0);
     if (m_showAlpha)
     {
         glEnable(GL_BLEND);
-        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE);
     }
     else
     {
         glEnable(GL_BLEND);
-        glBlendFunc(GL_ONE, GL_ZERO);
-        
+        glBlendFuncSeparate(GL_ONE, GL_ZERO, GL_ZERO, GL_ONE);
     }
     glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, 0);
 

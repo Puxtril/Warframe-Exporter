@@ -20,6 +20,7 @@ int main(int argc, char** argv)
     defaultFormat.setProfile(QSurfaceFormat::CompatibilityProfile);
     defaultFormat.setRenderableType(QSurfaceFormat::OpenGL);
     defaultFormat.setDepthBufferSize(24);
+    defaultFormat.setOption(QSurfaceFormat::DeprecatedFunctions);
     QSurfaceFormat::setDefaultFormat(defaultFormat);
 
     QApplication app(argc, argv);
